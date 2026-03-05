@@ -123,6 +123,8 @@ export interface ProviderProxyConfig {
 }
 
 // 供应商元数据（字段名与后端一致，保持 snake_case）
+export type ProviderAuthMode = "api_key" | "oauth";
+
 export interface ProviderMeta {
   // 自定义端点：以 URL 为键，值为端点信息
   custom_endpoints?: Record<string, CustomEndpoint>;
@@ -146,6 +148,12 @@ export interface ProviderMeta {
   // - "anthropic": 原生 Anthropic Messages API 格式，直接透传
   // - "openai_chat": OpenAI Chat Completions 格式，需要格式转换
   apiFormat?: "anthropic" | "openai_chat";
+  // 供应商鉴权模式
+  authMode?: ProviderAuthMode;
+  // OAuth 绑定的 profile_id
+  authProfileId?: string;
+  // OAuth 统一上游标识（如 codex）
+  supplierProvider?: string;
 }
 
 // Skill 同步方式
@@ -386,6 +394,12 @@ export interface UniversalProvider {
   apps: UniversalProviderApps;
   baseUrl: string;
   apiKey: string;
+  // 统一供应商鉴权模式（默认 api_key）
+  authMode?: ProviderAuthMode;
+  // OAuth 绑定的 profile_id（authMode=oauth 时使用）
+  authProfileId?: string;
+  // OAuth 上游供应商标识（如 codex）
+  supplierProvider?: string;
   models: UniversalProviderModels;
   websiteUrl?: string;
   notes?: string;

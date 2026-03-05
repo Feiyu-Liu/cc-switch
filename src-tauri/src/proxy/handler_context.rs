@@ -207,6 +207,7 @@ impl RequestContext {
 
         RequestForwarder::new(
             state.provider_router.clone(),
+            state.oauth_service.clone(),
             non_streaming_timeout,
             state.status.clone(),
             state.current_providers.clone(),

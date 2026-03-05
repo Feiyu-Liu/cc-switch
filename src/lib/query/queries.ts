@@ -4,11 +4,13 @@ import {
   keepPreviousData,
 } from "@tanstack/react-query";
 import {
+  oauthApi,
   providersApi,
   settingsApi,
   usageApi,
   sessionsApi,
   type AppId,
+  type OAuthProfileView,
 } from "@/lib/api";
 import type {
   Provider,
@@ -150,5 +152,12 @@ export const useSessionMessagesQuery = (
     queryFn: async () => sessionsApi.getMessages(providerId!, sourcePath!),
     enabled: Boolean(providerId && sourcePath),
     staleTime: 30 * 1000,
+  });
+};
+
+export const useOAuthAccountsQuery = () => {
+  return useQuery<OAuthProfileView[]>({
+    queryKey: ["oauthAccounts"],
+    queryFn: async () => oauthApi.listAccounts(),
   });
 };

@@ -570,6 +570,7 @@ mod tests {
     use crate::proxy::failover_switch::FailoverSwitchManager;
     use crate::proxy::provider_router::ProviderRouter;
     use crate::proxy::types::{ProxyConfig, ProxyStatus};
+    use crate::services::OAuthService;
     use rust_decimal::Decimal;
     use std::collections::HashMap;
     use std::str::FromStr;
@@ -579,6 +580,7 @@ mod tests {
     fn build_state(db: Arc<Database>) -> ProxyState {
         ProxyState {
             db: db.clone(),
+            oauth_service: OAuthService::new(db.clone()),
             config: Arc::new(RwLock::new(ProxyConfig::default())),
             status: Arc::new(RwLock::new(ProxyStatus::default())),
             start_time: Arc::new(RwLock::new(None)),

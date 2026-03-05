@@ -15,7 +15,7 @@ use super::{
     types::{ProxyStatus, RectifierConfig},
     ProxyError,
 };
-use crate::{app_config::AppType, provider::Provider};
+use crate::{app_config::AppType, provider::Provider, services::OAuthService};
 use reqwest::Response;
 use serde_json::Value;
 use std::sync::Arc;
@@ -87,6 +87,7 @@ pub struct ForwardError {
 pub struct RequestForwarder {
     /// 共享的 ProviderRouter（持有熔断器状态）
     router: Arc<ProviderRouter>,
+    oauth_service: OAuthService,
     status: Arc<RwLock<ProxyStatus>>,
     current_providers: Arc<RwLock<std::collections::HashMap<String, (String, String)>>>,
     /// 故障转移切换管理器
@@ -105,6 +106,7 @@ impl RequestForwarder {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         router: Arc<ProviderRouter>,
+        oauth_service: OAuthService,
         non_streaming_timeout: u64,
         status: Arc<RwLock<ProxyStatus>>,
         current_providers: Arc<RwLock<std::collections::HashMap<String, (String, String)>>>,
@@ -117,6 +119,7 @@ impl RequestForwarder {
     ) -> Self {
         Self {
             router,
+            oauth_service,
             status,
             current_providers,
             failover_manager,
@@ -196,7 +199,14 @@ impl RequestForwarder {
 
             // 转发请求（每个 Provider 只尝试一次，重试由客户端控制）
             match self
-                .forward(provider, endpoint, &body, &headers, adapter.as_ref())
+                .forward(
+                    app_type,
+                    provider,
+                    endpoint,
+                    &body,
+                    &headers,
+                    adapter.as_ref(),
+                )
                 .await
             {
                 Ok(response) => {
@@ -318,7 +328,14 @@ impl RequestForwarder {
 
                                 // 使用同一供应商重试（不计入熔断器）
                                 match self
-                                    .forward(provider, endpoint, &body, &headers, adapter.as_ref())
+                                    .forward(
+                                        app_type,
+                                        provider,
+                                        endpoint,
+                                        &body,
+                                        &headers,
+                                        adapter.as_ref(),
+                                    )
                                     .await
                                 {
                                     Ok(response) => {
@@ -509,7 +526,14 @@ impl RequestForwarder {
 
                             // 使用同一供应商重试（不计入熔断器）
                             match self
-                                .forward(provider, endpoint, &body, &headers, adapter.as_ref())
+                                .forward(
+                                    app_type,
+                                    provider,
+                                    endpoint,
+                                    &body,
+                                    &headers,
+                                    adapter.as_ref(),
+                                )
                                 .await
                             {
                                 Ok(response) => {
@@ -737,6 +761,7 @@ impl RequestForwarder {
     /// 转发单个请求（使用适配器）
     async fn forward(
         &self,
+        app_type: &AppType,
         provider: &Provider,
         endpoint: &str,
         body: &Value,
@@ -776,6 +801,10 @@ impl RequestForwarder {
         // 过滤私有参数（以 `_` 开头的字段），防止内部信息泄露到上游
         // 默认使用空白名单，过滤所有 _ 前缀字段
         let filtered_body = filter_private_params_with_whitelist(request_body, &[]);
+        let request_model = filtered_body
+            .get("model")
+            .and_then(|v| v.as_str())
+            .unwrap_or("unknown");
 
         // 获取 HTTP 客户端：优先使用供应商单独代理配置，否则使用全局客户端
         let proxy_config = provider.meta.as_ref().and_then(|m| m.proxy_config.as_ref());
@@ -840,8 +869,13 @@ impl RequestForwarder {
         // 参考 CCH: undici 在连接提前关闭时会对不完整的 gzip 流抛出错误
         request = request.header("accept-encoding", "identity");
 
-        // 使用适配器添加认证头
-        if let Some(auth) = adapter.extract_auth(provider) {
+        // OAuth 鉴权优先；未命中绑定时回退到现有 adapter.extract_auth 逻辑
+        let resolved_auth = self
+            .oauth_service
+            .resolve_auth(app_type, provider, request_model)
+            .map_err(|e| ProxyError::AuthError(e.to_string()))?;
+
+        if let Some(auth) = resolved_auth.or_else(|| adapter.extract_auth(provider)) {
             request = adapter.add_auth_headers(request, &auth);
         }
 
@@ -857,10 +891,6 @@ impl RequestForwarder {
 
         // 输出请求信息日志
         let tag = adapter.name();
-        let request_model = filtered_body
-            .get("model")
-            .and_then(|v| v.as_str())
-            .unwrap_or("<none>");
         log::info!("[{tag}] >>> 请求 URL: {url} (model={request_model})");
         if let Ok(body_str) = serde_json::to_string(&filtered_body) {
             log::debug!(

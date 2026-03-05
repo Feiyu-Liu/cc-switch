@@ -1,5 +1,5 @@
 export type { AppId } from "./types";
-export { providersApi, universalProvidersApi } from "./providers";
+export { oauthApi, providersApi, universalProvidersApi } from "./providers";
 export { settingsApi } from "./settings";
 export { backupsApi } from "./settings";
 export { mcpApi } from "./mcp";
@@ -12,5 +12,13 @@ export { openclawApi } from "./openclaw";
 export { sessionsApi } from "./sessions";
 export { workspaceApi } from "./workspace";
 export * as configApi from "./config";
-export type { ProviderSwitchEvent } from "./providers";
+export type {
+  OAuthAccountView,
+  OAuthBindingView,
+  OAuthLoginResult,
+  OAuthLoginState,
+  OAuthProfileView,
+  ProviderSwitchEvent,
+  UniversalProviderOAuthConfig,
+} from "./providers";
 export type { Prompt } from "./prompts";

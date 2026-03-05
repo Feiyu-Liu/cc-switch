@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use cc_switch_lib::{
-    import_provider_from_deeplink, parse_deeplink_url, AppState, Database, ProxyService,
+    import_provider_from_deeplink, parse_deeplink_url, AppState, Database, OAuthService,
+    ProxyService,
 };
 
 #[path = "support.rs"]
@@ -18,10 +19,12 @@ fn deeplink_import_claude_provider_persists_to_db() {
     let request = parse_deeplink_url(url).expect("parse deeplink url");
 
     let db = Arc::new(Database::memory().expect("create memory db"));
-    let proxy_service = ProxyService::new(db.clone());
+    let oauth_service = OAuthService::new(db.clone());
+    let proxy_service = ProxyService::new(db.clone(), oauth_service.clone());
     let state = AppState {
         db: db.clone(),
         proxy_service,
+        oauth_service,
     };
 
     let provider_id = import_provider_from_deeplink(&state, request.clone())
@@ -58,10 +61,12 @@ fn deeplink_import_codex_provider_builds_auth_and_config() {
     let request = parse_deeplink_url(url).expect("parse deeplink url");
 
     let db = Arc::new(Database::memory().expect("create memory db"));
-    let proxy_service = ProxyService::new(db.clone());
+    let oauth_service = OAuthService::new(db.clone());
+    let proxy_service = ProxyService::new(db.clone(), oauth_service.clone());
     let state = AppState {
         db: db.clone(),
         proxy_service,
+        oauth_service,
     };
 
     let provider_id = import_provider_from_deeplink(&state, request.clone())

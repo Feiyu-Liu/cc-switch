@@ -7,6 +7,7 @@ use super::{
     provider_router::ProviderRouter, types::*, ProxyError,
 };
 use crate::database::Database;
+use crate::services::OAuthService;
 use axum::{
     extract::DefaultBodyLimit,
     routing::{get, post},
@@ -22,6 +23,7 @@ use tower_http::cors::{Any, CorsLayer};
 #[derive(Clone)]
 pub struct ProxyState {
     pub db: Arc<Database>,
+    pub oauth_service: OAuthService,
     pub config: Arc<RwLock<ProxyConfig>>,
     pub status: Arc<RwLock<ProxyStatus>>,
     pub start_time: Arc<RwLock<Option<std::time::Instant>>>,
@@ -48,6 +50,7 @@ impl ProxyServer {
     pub fn new(
         config: ProxyConfig,
         db: Arc<Database>,
+        oauth_service: OAuthService,
         app_handle: Option<tauri::AppHandle>,
     ) -> Self {
         // 创建共享的 ProviderRouter（熔断器状态将跨所有请求保持）
@@ -57,6 +60,7 @@ impl ProxyServer {
 
         let state = ProxyState {
             db,
+            oauth_service,
             config: Arc::new(RwLock::new(config.clone())),
             status: Arc::new(RwLock::new(ProxyStatus::default())),
             start_time: Arc::new(RwLock::new(None)),

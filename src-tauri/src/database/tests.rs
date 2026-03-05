@@ -337,6 +337,80 @@ fn schema_migration_v4_adds_pricing_model_columns() {
 }
 
 #[test]
+fn schema_migration_v5_adds_oauth_tables() {
+    let conn = Connection::open_in_memory().expect("open memory db");
+    conn.execute_batch(
+        r#"
+        CREATE TABLE providers (
+            id TEXT NOT NULL,
+            app_type TEXT NOT NULL,
+            name TEXT NOT NULL,
+            settings_config TEXT NOT NULL,
+            PRIMARY KEY (id, app_type)
+        );
+        CREATE TABLE proxy_live_backup (
+            app_type TEXT PRIMARY KEY,
+            original_config TEXT NOT NULL,
+            backed_up_at TEXT NOT NULL
+        );
+        "#,
+    )
+    .expect("seed v5 schema");
+
+    Database::set_user_version(&conn, 5).expect("set user_version=5");
+    Database::apply_schema_migrations_on_conn(&conn).expect("apply migrations");
+
+    assert!(
+        Database::table_exists(&conn, "oauth_profiles").expect("oauth_profiles exists"),
+        "oauth_profiles should exist after v5->v6 migration"
+    );
+    assert!(
+        Database::table_exists(&conn, "oauth_accounts").expect("oauth_accounts exists"),
+        "oauth_accounts should exist after v5->v6 migration"
+    );
+    assert!(
+        Database::table_exists(&conn, "oauth_pkce_states").expect("oauth_pkce_states exists"),
+        "oauth_pkce_states should exist after v5->v6 migration"
+    );
+    assert!(
+        Database::table_exists(&conn, "provider_auth_bindings")
+            .expect("provider_auth_bindings exists"),
+        "provider_auth_bindings should exist after v5->v6 migration"
+    );
+
+    let scopes = get_column_info(&conn, "oauth_profiles", "scopes");
+    assert_eq!(scopes.r#type, "TEXT");
+    assert_eq!(scopes.notnull, 1);
+    assert_eq!(normalize_default(&scopes.default).as_deref(), Some("[]"));
+
+    let strategy = get_column_info(&conn, "oauth_profiles", "strategy");
+    assert_eq!(strategy.r#type, "TEXT");
+    assert_eq!(strategy.notnull, 1);
+    assert_eq!(
+        normalize_default(&strategy.default).as_deref(),
+        Some("round_robin")
+    );
+
+    let status = get_column_info(&conn, "oauth_accounts", "status");
+    assert_eq!(status.r#type, "TEXT");
+    assert_eq!(status.notnull, 1);
+    assert_eq!(
+        normalize_default(&status.default).as_deref(),
+        Some("active")
+    );
+
+    let mode = get_column_info(&conn, "provider_auth_bindings", "mode");
+    assert_eq!(mode.r#type, "TEXT");
+    assert_eq!(mode.notnull, 1);
+    assert_eq!(normalize_default(&mode.default).as_deref(), Some("profile"));
+
+    assert_eq!(
+        Database::get_user_version(&conn).expect("version after migration"),
+        SCHEMA_VERSION
+    );
+}
+
+#[test]
 fn schema_create_tables_repairs_legacy_proxy_config_singleton_to_per_app() {
     let conn = Connection::open_in_memory().expect("open memory db");
 

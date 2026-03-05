@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   Provider,
+  ProviderAuthMode,
   UniversalProvider,
   UniversalProvidersMap,
 } from "@/types";
@@ -19,6 +20,88 @@ export interface ProviderSwitchEvent {
 
 export interface SwitchResult {
   warnings: string[];
+}
+
+export type OAuthBindableAppId = Extract<AppId, "claude" | "codex" | "gemini">;
+
+export interface StartOAuthLoginRequest {
+  profileId: string;
+  state: string;
+  codeVerifier: string;
+  redirectUri: string;
+  expiresAt: number;
+}
+
+export interface OAuthLoginState {
+  profileId: string;
+  state: string;
+  redirectUri: string;
+  expiresAt: number;
+}
+
+export interface CompleteOAuthLoginRequest {
+  state: string;
+  accountId: string;
+  email?: string;
+  accessTokenRef?: string;
+  refreshTokenRef?: string;
+  expiresAt?: number;
+}
+
+export interface OAuthLoginResult {
+  profileId: string;
+  accountId: string;
+  consumedAt: number;
+}
+
+export type OAuthSelectionMode = "profile" | "account";
+
+export interface SelectOAuthAccountRequest {
+  app: OAuthBindableAppId;
+  providerId: string;
+  profileId: string;
+  accountId?: string;
+  mode?: OAuthSelectionMode;
+}
+
+export interface DisconnectOAuthAccountRequest {
+  profileId: string;
+  accountId: string;
+}
+
+export interface OAuthAccountView {
+  id: string;
+  accountId: string;
+  email?: string;
+  status: string;
+  expiresAt?: number;
+  cooldownUntil?: number;
+  healthScore: number;
+  lastError?: string;
+}
+
+export interface OAuthProfileView {
+  id: string;
+  providerKind: string;
+  name: string;
+  strategy: string;
+  enabled: boolean;
+  refreshLeadSeconds: number;
+  accounts: OAuthAccountView[];
+}
+
+export interface OAuthBindingView {
+  providerId: string;
+  app: string;
+  profileId: string;
+  accountId?: string;
+  mode: OAuthSelectionMode;
+}
+
+export interface UniversalProviderOAuthConfig {
+  authMode: ProviderAuthMode;
+  authProfileId?: string;
+  supplierProvider?: string;
 }
 
 export const providersApi = {
@@ -124,7 +207,76 @@ export const providersApi = {
 // 统一供应商（Universal Provider）API
 // ============================================================================
 
+export const oauthApi = {
+  async startLogin(request: StartOAuthLoginRequest): Promise<OAuthLoginState> {
+    return await invoke("start_oauth_login", { request });
+  },
+
+  async completeLogin(
+    request: CompleteOAuthLoginRequest,
+  ): Promise<OAuthLoginResult> {
+    return await invoke("complete_oauth_login", { request });
+  },
+
+  async listAccounts(): Promise<OAuthProfileView[]> {
+    return await invoke("list_oauth_accounts");
+  },
+
+  async selectAccount(
+    request: SelectOAuthAccountRequest,
+  ): Promise<OAuthBindingView> {
+    return await invoke("select_oauth_account", { request });
+  },
+
+  async disconnectAccount(
+    request: DisconnectOAuthAccountRequest,
+  ): Promise<boolean> {
+    return await invoke("disconnect_oauth_account", { request });
+  },
+
+  async createProfile(
+    providerKind: string,
+    name: string,
+  ): Promise<OAuthProfileView> {
+    return await invoke("create_oauth_profile", { providerKind, name });
+  },
+};
+
 export const universalProvidersApi = {
+  async setOAuthConfig(
+    id: string,
+    config: UniversalProviderOAuthConfig,
+  ): Promise<boolean> {
+    const provider = await universalProvidersApi.get(id);
+    if (!provider) {
+      throw new Error(`Universal provider not found: ${id}`);
+    }
+
+    await universalProvidersApi.upsert({
+      ...provider,
+      authMode: config.authMode,
+      authProfileId: config.authProfileId,
+      supplierProvider: config.supplierProvider,
+    });
+
+    return true;
+  },
+
+  async clearOAuthConfig(id: string): Promise<boolean> {
+    const provider = await universalProvidersApi.get(id);
+    if (!provider) {
+      throw new Error(`Universal provider not found: ${id}`);
+    }
+
+    await universalProvidersApi.upsert({
+      ...provider,
+      authMode: "api_key",
+      authProfileId: undefined,
+      supplierProvider: undefined,
+    });
+
+    return true;
+  },
   /**
    * 获取所有统一供应商
    */

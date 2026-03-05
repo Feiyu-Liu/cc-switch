@@ -6,6 +6,7 @@
  */
 
 import type {
+  ProviderAuthMode,
   UniversalProvider,
   UniversalProviderApps,
   UniversalProviderModels,
@@ -106,6 +107,7 @@ export function createUniversalProviderFromPreset(
     apps: { ...preset.defaultApps },
     baseUrl,
     apiKey,
+    authMode: "api_key" satisfies ProviderAuthMode,
     models: JSON.parse(JSON.stringify(preset.defaultModels)), // Deep copy
     websiteUrl: preset.websiteUrl,
     icon: preset.icon,

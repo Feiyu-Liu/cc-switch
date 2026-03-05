@@ -8,7 +8,7 @@ use crate::database::Database;
 use crate::provider::Provider;
 use crate::proxy::server::ProxyServer;
 use crate::proxy::types::*;
-use crate::services::provider::write_live_snapshot;
+use crate::services::{provider::write_live_snapshot, OAuthService};
 use serde_json::{json, Value};
 use std::str::FromStr;
 use std::sync::Arc;
@@ -34,15 +34,17 @@ const CLAUDE_MODEL_OVERRIDE_ENV_KEYS: [&str; 6] = [
 #[derive(Clone)]
 pub struct ProxyService {
     db: Arc<Database>,
+    oauth_service: OAuthService,
     server: Arc<RwLock<Option<ProxyServer>>>,
     /// AppHandle，用于传递给 ProxyServer 以支持故障转移时的 UI 更新
     app_handle: Arc<RwLock<Option<tauri::AppHandle>>>,
 }
 
 impl ProxyService {
-    pub fn new(db: Arc<Database>) -> Self {
+    pub fn new(db: Arc<Database>, oauth_service: OAuthService) -> Self {
         Self {
             db,
+            oauth_service,
             server: Arc::new(RwLock::new(None)),
             app_handle: Arc::new(RwLock::new(None)),
         }
@@ -117,7 +119,12 @@ impl ProxyService {
 
         // 4. 创建并启动服务器
         let app_handle = self.app_handle.read().await.clone();
-        let server = ProxyServer::new(config.clone(), self.db.clone(), app_handle);
+        let server = ProxyServer::new(
+            config.clone(),
+            self.db.clone(),
+            self.oauth_service.clone(),
+            app_handle,
+        );
         let info = server
             .start()
             .await
@@ -1828,7 +1835,12 @@ impl ProxyService {
             }
 
             let app_handle = self.app_handle.read().await.clone();
-            let new_server = ProxyServer::new(new_config, self.db.clone(), app_handle);
+            let new_server = ProxyServer::new(
+                new_config,
+                self.db.clone(),
+                self.oauth_service.clone(),
+                app_handle,
+            );
             new_server
                 .start()
                 .await
@@ -2025,7 +2037,8 @@ model = "gpt-5.1-codex"
         crate::settings::reload_settings().expect("reload settings");
 
         let db = Arc::new(Database::memory().expect("init db"));
-        let service = ProxyService::new(db.clone());
+        let oauth_service = OAuthService::new(db.clone());
+        let service = ProxyService::new(db.clone(), oauth_service);
 
         let provider = Provider::with_id(
             "p1".to_string(),
@@ -2081,7 +2094,8 @@ model = "gpt-5.1-codex"
         crate::settings::reload_settings().expect("reload settings");
 
         let db = Arc::new(Database::memory().expect("init db"));
-        let service = ProxyService::new(db.clone());
+        let oauth_service = OAuthService::new(db.clone());
+        let service = ProxyService::new(db.clone(), oauth_service);
 
         let provider = Provider::with_id(
             "p1".to_string(),
@@ -2137,7 +2151,8 @@ model = "gpt-5.1-codex"
         crate::settings::reload_settings().expect("reload settings");
 
         let db = Arc::new(Database::memory().expect("init db"));
-        let service = ProxyService::new(db.clone());
+        let oauth_service = OAuthService::new(db.clone());
+        let service = ProxyService::new(db.clone(), oauth_service);
 
         let provider_a = Provider::with_id(
             "a".to_string(),

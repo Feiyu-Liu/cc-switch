@@ -1,3 +1,4 @@
+use crate::app_config::AppType;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -192,6 +193,20 @@ pub struct ProviderProxyConfig {
 }
 
 /// 供应商元数据
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ProviderAuthMode {
+    #[serde(rename = "api_key")]
+    ApiKey,
+    #[serde(rename = "oauth")]
+    OAuth,
+}
+
+impl Default for ProviderAuthMode {
+    fn default() -> Self {
+        Self::ApiKey
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ProviderMeta {
     /// 自定义端点列表（按 URL 去重存储）
@@ -235,6 +250,15 @@ pub struct ProviderMeta {
     /// - "openai_chat": OpenAI Chat Completions 格式，需要转换
     #[serde(rename = "apiFormat", skip_serializing_if = "Option::is_none")]
     pub api_format: Option<String>,
+    /// 鉴权模式（api_key / oauth）
+    #[serde(rename = "authMode", skip_serializing_if = "Option::is_none")]
+    pub auth_mode: Option<ProviderAuthMode>,
+    /// OAuth 绑定的 profile_id
+    #[serde(rename = "authProfileId", skip_serializing_if = "Option::is_none")]
+    pub auth_profile_id: Option<String>,
+    /// OAuth 上游供应商标识（如 codex）
+    #[serde(rename = "supplierProvider", skip_serializing_if = "Option::is_none")]
+    pub supplier_provider: Option<String>,
 }
 
 impl ProviderManager {
@@ -328,6 +352,15 @@ pub struct UniversalProvider {
     /// API 密钥
     #[serde(rename = "apiKey")]
     pub api_key: String,
+    /// 统一供应商鉴权模式（api_key / oauth）
+    #[serde(rename = "authMode", skip_serializing_if = "Option::is_none")]
+    pub auth_mode: Option<ProviderAuthMode>,
+    /// OAuth 绑定的 profile_id
+    #[serde(rename = "authProfileId", skip_serializing_if = "Option::is_none")]
+    pub auth_profile_id: Option<String>,
+    /// OAuth 上游供应商标识（如 codex）
+    #[serde(rename = "supplierProvider", skip_serializing_if = "Option::is_none")]
+    pub supplier_provider: Option<String>,
     /// 各应用的模型配置
     #[serde(default)]
     pub models: UniversalProviderModels,
@@ -359,6 +392,31 @@ pub struct UniversalProvider {
 }
 
 impl UniversalProvider {
+    fn oauth_meta_for_app(&self, app_type: AppType) -> Option<ProviderMeta> {
+        let auth_mode = self.auth_mode.clone()?;
+        if !matches!(auth_mode, ProviderAuthMode::OAuth) {
+            return None;
+        }
+
+        let auth_profile_id = self.auth_profile_id.clone()?;
+        let supplier_provider = self
+            .supplier_provider
+            .clone()
+            .unwrap_or_else(|| "codex".to_string());
+
+        let app_key = app_type.as_str();
+        if supplier_provider != app_key {
+            return None;
+        }
+
+        Some(ProviderMeta {
+            auth_mode: Some(ProviderAuthMode::OAuth),
+            auth_profile_id: Some(auth_profile_id),
+            supplier_provider: Some(supplier_provider),
+            ..Default::default()
+        })
+    }
+
     /// 创建新的统一供应商
     pub fn new(
         id: String,
@@ -374,6 +432,9 @@ impl UniversalProvider {
             apps: UniversalProviderApps::default(),
             base_url,
             api_key,
+            auth_mode: None,
+            auth_profile_id: None,
+            supplier_provider: None,
             models: UniversalProviderModels::default(),
             website_url: None,
             notes: None,
@@ -425,7 +486,9 @@ impl UniversalProvider {
             created_at: self.created_at,
             sort_index: self.sort_index,
             notes: self.notes.clone(),
-            meta: self.meta.clone(),
+            meta: self
+                .oauth_meta_for_app(AppType::Claude)
+                .or_else(|| self.meta.clone()),
             icon: self.icon.clone(),
             icon_color: self.icon_color.clone(),
             in_failover_queue: false,
@@ -490,7 +553,9 @@ requires_openai_auth = true"#
             created_at: self.created_at,
             sort_index: self.sort_index,
             notes: self.notes.clone(),
-            meta: self.meta.clone(),
+            meta: self
+                .oauth_meta_for_app(AppType::Codex)
+                .or_else(|| self.meta.clone()),
             icon: self.icon.clone(),
             icon_color: self.icon_color.clone(),
             in_failover_queue: false,
@@ -525,7 +590,9 @@ requires_openai_auth = true"#
             created_at: self.created_at,
             sort_index: self.sort_index,
             notes: self.notes.clone(),
-            meta: self.meta.clone(),
+            meta: self
+                .oauth_meta_for_app(AppType::Gemini)
+                .or_else(|| self.meta.clone()),
             icon: self.icon.clone(),
             icon_color: self.icon_color.clone(),
             in_failover_queue: false,
@@ -634,8 +701,9 @@ pub struct OpenCodeModelLimit {
 mod tests {
     use super::{
         ClaudeModelConfig, CodexModelConfig, GeminiModelConfig, OpenCodeProviderConfig, Provider,
-        ProviderManager, ProviderMeta, UniversalProvider,
+        ProviderAuthMode, ProviderManager, ProviderMeta, UniversalProvider,
     };
+    use crate::app_config::AppType;
     use serde_json::json;
 
     #[test]
@@ -663,6 +731,29 @@ mod tests {
     }
 
     #[test]
+    fn provider_meta_serializes_oauth_binding_fields() {
+        let mut meta = ProviderMeta::default();
+        meta.auth_mode = Some(ProviderAuthMode::OAuth);
+        meta.auth_profile_id = Some("profile-1".to_string());
+        meta.supplier_provider = Some("codex".to_string());
+
+        let value = serde_json::to_value(&meta).expect("serialize ProviderMeta");
+
+        assert_eq!(
+            value.get("authMode").and_then(|item| item.as_str()),
+            Some("oauth")
+        );
+        assert_eq!(
+            value.get("authProfileId").and_then(|item| item.as_str()),
+            Some("profile-1")
+        );
+        assert_eq!(
+            value.get("supplierProvider").and_then(|item| item.as_str()),
+            Some("codex")
+        );
+    }
+
+    #[test]
     fn provider_with_id_populates_defaults() {
         let settings_config = json!({
             "env": { "API_KEY": "test" }
@@ -686,6 +777,63 @@ mod tests {
         assert!(provider.icon.is_none());
         assert!(provider.icon_color.is_none());
         assert!(!provider.in_failover_queue);
+    }
+
+    #[test]
+    fn universal_oauth_meta_defaults_supplier_to_codex() {
+        let mut universal = UniversalProvider::new(
+            "u1".to_string(),
+            "Universal".to_string(),
+            "newapi".to_string(),
+            "https://api.example.com".to_string(),
+            "api-key".to_string(),
+        );
+        universal.auth_mode = Some(ProviderAuthMode::OAuth);
+        universal.auth_profile_id = Some("profile-1".to_string());
+
+        let meta = universal
+            .oauth_meta_for_app(AppType::Codex)
+            .expect("oauth meta");
+
+        assert_eq!(meta.auth_mode, Some(ProviderAuthMode::OAuth));
+        assert_eq!(meta.auth_profile_id.as_deref(), Some("profile-1"));
+        assert_eq!(meta.supplier_provider.as_deref(), Some("codex"));
+    }
+
+    #[test]
+    fn universal_oauth_meta_only_applies_to_supplier_app() {
+        let mut universal = UniversalProvider::new(
+            "u1".to_string(),
+            "Universal".to_string(),
+            "newapi".to_string(),
+            "https://api.example.com".to_string(),
+            "api-key".to_string(),
+        );
+        universal.auth_mode = Some(ProviderAuthMode::OAuth);
+        universal.auth_profile_id = Some("profile-1".to_string());
+        universal.supplier_provider = Some("claude".to_string());
+
+        assert!(universal.oauth_meta_for_app(AppType::Claude).is_some());
+        assert!(universal.oauth_meta_for_app(AppType::Codex).is_none());
+        assert!(universal.oauth_meta_for_app(AppType::Gemini).is_none());
+    }
+
+    #[test]
+    fn universal_oauth_meta_with_codex_supplier_only_applies_to_codex() {
+        let mut universal = UniversalProvider::new(
+            "u1".to_string(),
+            "Universal".to_string(),
+            "newapi".to_string(),
+            "https://api.example.com".to_string(),
+            "api-key".to_string(),
+        );
+        universal.auth_mode = Some(ProviderAuthMode::OAuth);
+        universal.auth_profile_id = Some("profile-1".to_string());
+        universal.supplier_provider = Some("codex".to_string());
+
+        assert!(universal.oauth_meta_for_app(AppType::Codex).is_some());
+        assert!(universal.oauth_meta_for_app(AppType::Claude).is_none());
+        assert!(universal.oauth_meta_for_app(AppType::Gemini).is_none());
     }
 
     #[test]

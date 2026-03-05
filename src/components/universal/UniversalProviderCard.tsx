@@ -1,5 +1,12 @@
 import { useTranslation } from "react-i18next";
-import { Edit2, Trash2, RefreshCw, Globe } from "lucide-react";
+import {
+  Edit2,
+  Trash2,
+  RefreshCw,
+  Globe,
+  KeyRound,
+  ShieldCheck,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ProviderIcon } from "@/components/ProviderIcon";
 import type { UniversalProvider } from "@/types";
@@ -82,6 +89,27 @@ export function UniversalProviderCard({
           <span className="truncate text-muted-foreground">
             {provider.baseUrl || "-"}
           </span>
+        </div>
+
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          {provider.authMode === "oauth" ? (
+            <>
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>
+                OAuth
+                {provider.authProfileId ? ` · ${provider.authProfileId}` : ""}
+              </span>
+            </>
+          ) : (
+            <>
+              <KeyRound className="h-3.5 w-3.5" />
+              <span>
+                {t("universalProvider.authModeApiKey", {
+                  defaultValue: "API Key",
+                })}
+              </span>
+            </>
+          )}
         </div>
 
         {/* 启用的应用 */}

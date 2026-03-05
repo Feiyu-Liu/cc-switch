@@ -56,6 +56,20 @@ export function UniversalProviderPanel() {
       try {
         await universalProvidersApi.upsert(provider);
 
+        if (provider.authMode === "oauth") {
+          const authProfileId = provider.authProfileId?.trim();
+          if (!authProfileId) {
+            throw new Error("OAuth profile id is required when authMode=oauth");
+          }
+          await universalProvidersApi.setOAuthConfig(provider.id, {
+            authMode: "oauth",
+            authProfileId,
+            supplierProvider: provider.supplierProvider?.trim() || "codex",
+          });
+        } else {
+          await universalProvidersApi.clearOAuthConfig(provider.id);
+        }
+
         // 新建模式下自动同步到各应用
         if (!editingProvider) {
           await universalProvidersApi.sync(provider.id);
@@ -89,6 +103,21 @@ export function UniversalProviderPanel() {
     async (provider: UniversalProvider) => {
       try {
         await universalProvidersApi.upsert(provider);
+
+        if (provider.authMode === "oauth") {
+          const authProfileId = provider.authProfileId?.trim();
+          if (!authProfileId) {
+            throw new Error("OAuth profile id is required when authMode=oauth");
+          }
+          await universalProvidersApi.setOAuthConfig(provider.id, {
+            authMode: "oauth",
+            authProfileId,
+            supplierProvider: provider.supplierProvider?.trim() || "codex",
+          });
+        } else {
+          await universalProvidersApi.clearOAuthConfig(provider.id);
+        }
+
         await universalProvidersApi.sync(provider.id);
         toast.success(
           t("universalProvider.savedAndSynced", {

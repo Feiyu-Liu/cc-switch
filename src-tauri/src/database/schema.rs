@@ -232,7 +232,143 @@ impl Database {
 
         // 注意：circuit_breaker_config 已合并到 proxy_config 表中
 
-        // 16. Proxy Live Backup 表 (Live 配置备份)
+        // 16. OAuth Profile 表（账号池配置）
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS oauth_profiles (
+                id TEXT PRIMARY KEY,
+                provider_kind TEXT NOT NULL,
+                name TEXT NOT NULL,
+                auth_url TEXT,
+                token_url TEXT,
+                client_id TEXT,
+                client_secret_ref TEXT,
+                scopes TEXT NOT NULL DEFAULT '[]',
+                strategy TEXT NOT NULL DEFAULT 'round_robin',
+                refresh_lead_seconds INTEGER NOT NULL DEFAULT 300,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            )",
+            [],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_oauth_profiles_provider_enabled
+             ON oauth_profiles(provider_kind, enabled)",
+            [],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+
+        // 17. OAuth Account 表（账号状态）
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS oauth_accounts (
+                id TEXT PRIMARY KEY,
+                profile_id TEXT NOT NULL,
+                account_id TEXT NOT NULL,
+                email TEXT,
+                access_token_ref TEXT,
+                refresh_token_ref TEXT,
+                expires_at INTEGER,
+                status TEXT NOT NULL DEFAULT 'active',
+                health_score REAL NOT NULL DEFAULT 1.0,
+                cooldown_until INTEGER,
+                last_error TEXT,
+                last_used_at INTEGER,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                FOREIGN KEY (profile_id) REFERENCES oauth_profiles(id) ON DELETE CASCADE,
+                UNIQUE(profile_id, account_id)
+            )",
+            [],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_oauth_accounts_profile_status
+             ON oauth_accounts(profile_id, status, cooldown_until)",
+            [],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_oauth_accounts_expires_at
+             ON oauth_accounts(expires_at)",
+            [],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+
+        // 18. OAuth PKCE 状态表（一次性登录 state）
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS oauth_pkce_states (
+                state TEXT PRIMARY KEY,
+                profile_id TEXT,
+                code_verifier TEXT NOT NULL,
+                redirect_uri TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL,
+                consumed_at INTEGER
+            )",
+            [],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_oauth_pkce_expires
+             ON oauth_pkce_states(expires_at)",
+            [],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+
+        // 19. Provider 与 OAuth 绑定表
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS provider_auth_bindings (
+                provider_id TEXT NOT NULL,
+                app_type TEXT NOT NULL,
+                profile_id TEXT NOT NULL,
+                account_id TEXT,
+                mode TEXT NOT NULL DEFAULT 'profile',
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY(provider_id, app_type),
+                FOREIGN KEY (provider_id, app_type) REFERENCES providers(id, app_type) ON DELETE CASCADE,
+                FOREIGN KEY (profile_id) REFERENCES oauth_profiles(id) ON DELETE CASCADE
+            )",
+            [],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_provider_auth_bindings_profile
+             ON provider_auth_bindings(profile_id)",
+            [],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+
+        // 20. OAuth Token Secret 引用表（仅保存密文引用，不存明文 token）
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS oauth_token_secrets (
+                id TEXT PRIMARY KEY,
+                account_id TEXT,
+                secret_kind TEXT NOT NULL,
+                provider_kind TEXT NOT NULL,
+                cipher_text TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                UNIQUE(account_id, secret_kind)
+            )",
+            [],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_oauth_token_secrets_account
+             ON oauth_token_secrets(account_id, secret_kind)",
+            [],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+
+        // 21. Proxy Live Backup 表 (Live 配置备份)
         conn.execute(
             "CREATE TABLE IF NOT EXISTS proxy_live_backup (
             app_type TEXT PRIMARY KEY, original_config TEXT NOT NULL, backed_up_at TEXT NOT NULL
@@ -359,6 +495,11 @@ impl Database {
                         log::info!("迁移数据库从 v4 到 v5（计费模式支持）");
                         Self::migrate_v4_to_v5(conn)?;
                         Self::set_user_version(conn, 5)?;
+                    }
+                    5 => {
+                        log::info!("迁移数据库从 v5 到 v6（OAuth 账号池基础表）");
+                        Self::migrate_v5_to_v6(conn)?;
+                        Self::set_user_version(conn, 6)?;
                     }
                     _ => {
                         return Err(AppError::Database(format!(
@@ -911,6 +1052,143 @@ impl Database {
         }
 
         log::info!("v4 -> v5 迁移完成：已添加计费模式与请求模型字段");
+        Ok(())
+    }
+
+    /// v5 -> v6 迁移：新增 OAuth 账号池基础表
+    fn migrate_v5_to_v6(conn: &Connection) -> Result<(), AppError> {
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS oauth_profiles (
+                id TEXT PRIMARY KEY,
+                provider_kind TEXT NOT NULL,
+                name TEXT NOT NULL,
+                auth_url TEXT,
+                token_url TEXT,
+                client_id TEXT,
+                client_secret_ref TEXT,
+                scopes TEXT NOT NULL DEFAULT '[]',
+                strategy TEXT NOT NULL DEFAULT 'round_robin',
+                refresh_lead_seconds INTEGER NOT NULL DEFAULT 300,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            )",
+            [],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_oauth_profiles_provider_enabled
+             ON oauth_profiles(provider_kind, enabled)",
+            [],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS oauth_accounts (
+                id TEXT PRIMARY KEY,
+                profile_id TEXT NOT NULL,
+                account_id TEXT NOT NULL,
+                email TEXT,
+                access_token_ref TEXT,
+                refresh_token_ref TEXT,
+                expires_at INTEGER,
+                status TEXT NOT NULL DEFAULT 'active',
+                health_score REAL NOT NULL DEFAULT 1.0,
+                cooldown_until INTEGER,
+                last_error TEXT,
+                last_used_at INTEGER,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                FOREIGN KEY (profile_id) REFERENCES oauth_profiles(id) ON DELETE CASCADE,
+                UNIQUE(profile_id, account_id)
+            )",
+            [],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_oauth_accounts_profile_status
+             ON oauth_accounts(profile_id, status, cooldown_until)",
+            [],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_oauth_accounts_expires_at
+             ON oauth_accounts(expires_at)",
+            [],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS oauth_pkce_states (
+                state TEXT PRIMARY KEY,
+                profile_id TEXT,
+                code_verifier TEXT NOT NULL,
+                redirect_uri TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL,
+                consumed_at INTEGER
+            )",
+            [],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_oauth_pkce_expires
+             ON oauth_pkce_states(expires_at)",
+            [],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS provider_auth_bindings (
+                provider_id TEXT NOT NULL,
+                app_type TEXT NOT NULL,
+                profile_id TEXT NOT NULL,
+                account_id TEXT,
+                mode TEXT NOT NULL DEFAULT 'profile',
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY(provider_id, app_type),
+                FOREIGN KEY (provider_id, app_type) REFERENCES providers(id, app_type) ON DELETE CASCADE,
+                FOREIGN KEY (profile_id) REFERENCES oauth_profiles(id) ON DELETE CASCADE
+            )",
+            [],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_provider_auth_bindings_profile
+             ON provider_auth_bindings(profile_id)",
+            [],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS oauth_token_secrets (
+                id TEXT PRIMARY KEY,
+                account_id TEXT,
+                secret_kind TEXT NOT NULL,
+                provider_kind TEXT NOT NULL,
+                cipher_text TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                UNIQUE(account_id, secret_kind)
+            )",
+            [],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_oauth_token_secrets_account
+             ON oauth_token_secrets(account_id, secret_kind)",
+            [],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+
+        log::info!("v5 -> v6 迁移完成：已添加 OAuth 账号池基础表");
         Ok(())
     }
 

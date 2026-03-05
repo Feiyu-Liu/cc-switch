@@ -45,6 +45,9 @@ export function UniversalProviderFormModal({
   const [showApiKey, setShowApiKey] = useState(false);
   const [websiteUrl, setWebsiteUrl] = useState("");
   const [notes, setNotes] = useState("");
+  const [authMode, setAuthMode] = useState<"api_key" | "oauth">("api_key");
+  const [authProfileId, setAuthProfileId] = useState("");
+  const [supplierProvider, setSupplierProvider] = useState("codex");
 
   // 应用启用状态
   const [claudeEnabled, setClaudeEnabled] = useState(true);
@@ -68,6 +71,9 @@ export function UniversalProviderFormModal({
       setApiKey(editingProvider.apiKey);
       setWebsiteUrl(editingProvider.websiteUrl || "");
       setNotes(editingProvider.notes || "");
+      setAuthMode(editingProvider.authMode || "api_key");
+      setAuthProfileId(editingProvider.authProfileId || "");
+      setSupplierProvider(editingProvider.supplierProvider || "codex");
       setClaudeEnabled(editingProvider.apps.claude);
       setCodexEnabled(editingProvider.apps.codex);
       setGeminiEnabled(editingProvider.apps.gemini);
@@ -87,6 +93,9 @@ export function UniversalProviderFormModal({
       setApiKey("");
       setWebsiteUrl(defaultPreset.websiteUrl || "");
       setNotes("");
+      setAuthMode("api_key");
+      setAuthProfileId("");
+      setSupplierProvider("codex");
       setClaudeEnabled(defaultPreset.defaultApps.claude);
       setCodexEnabled(defaultPreset.defaultApps.codex);
       setGeminiEnabled(defaultPreset.defaultApps.gemini);
@@ -184,7 +193,12 @@ requires_openai_auth = true`;
 
   // 提交表单
   const handleSubmit = useCallback(() => {
-    if (!name.trim() || !baseUrl.trim() || !apiKey.trim()) {
+    if (
+      !name.trim() ||
+      !baseUrl.trim() ||
+      (authMode === "api_key" && !apiKey.trim()) ||
+      (authMode === "oauth" && !authProfileId.trim())
+    ) {
       return;
     }
 
@@ -193,9 +207,18 @@ requires_openai_auth = true`;
           ...editingProvider,
           name: name.trim(),
           baseUrl: baseUrl.trim(),
-          apiKey: apiKey.trim(),
+          apiKey: authMode === "api_key" ? apiKey.trim() : "",
           websiteUrl: websiteUrl.trim() || undefined,
           notes: notes.trim() || undefined,
+          authMode,
+          authProfileId:
+            authMode === "oauth"
+              ? authProfileId.trim() || undefined
+              : undefined,
+          supplierProvider:
+            authMode === "oauth"
+              ? supplierProvider.trim() || "codex"
+              : undefined,
           apps: {
             claude: claudeEnabled,
             codex: codexEnabled,
@@ -207,7 +230,7 @@ requires_openai_auth = true`;
           selectedPreset || universalProviderPresets[0],
           crypto.randomUUID(),
           baseUrl.trim(),
-          apiKey.trim(),
+          authMode === "api_key" ? apiKey.trim() : "",
           name.trim(),
         );
 
@@ -221,6 +244,11 @@ requires_openai_auth = true`;
       provider.models = models;
       provider.websiteUrl = websiteUrl.trim() || undefined;
       provider.notes = notes.trim() || undefined;
+      provider.authMode = authMode;
+      provider.authProfileId =
+        authMode === "oauth" ? authProfileId.trim() || undefined : undefined;
+      provider.supplierProvider =
+        authMode === "oauth" ? supplierProvider.trim() || "codex" : undefined;
     }
 
     onSave(provider);
@@ -232,6 +260,9 @@ requires_openai_auth = true`;
     apiKey,
     websiteUrl,
     notes,
+    authMode,
+    authProfileId,
+    supplierProvider,
     claudeEnabled,
     codexEnabled,
     geminiEnabled,
@@ -243,7 +274,12 @@ requires_openai_auth = true`;
 
   // 构建 provider 对象的辅助函数
   const buildProvider = useCallback((): UniversalProvider | null => {
-    if (!name.trim() || !baseUrl.trim() || !apiKey.trim()) {
+    if (
+      !name.trim() ||
+      !baseUrl.trim() ||
+      (authMode === "api_key" && !apiKey.trim()) ||
+      (authMode === "oauth" && !authProfileId.trim())
+    ) {
       return null;
     }
 
@@ -252,9 +288,18 @@ requires_openai_auth = true`;
           ...editingProvider,
           name: name.trim(),
           baseUrl: baseUrl.trim(),
-          apiKey: apiKey.trim(),
+          apiKey: authMode === "api_key" ? apiKey.trim() : "",
           websiteUrl: websiteUrl.trim() || undefined,
           notes: notes.trim() || undefined,
+          authMode,
+          authProfileId:
+            authMode === "oauth"
+              ? authProfileId.trim() || undefined
+              : undefined,
+          supplierProvider:
+            authMode === "oauth"
+              ? supplierProvider.trim() || "codex"
+              : undefined,
           apps: {
             claude: claudeEnabled,
             codex: codexEnabled,
@@ -266,7 +311,7 @@ requires_openai_auth = true`;
           selectedPreset || universalProviderPresets[0],
           crypto.randomUUID(),
           baseUrl.trim(),
-          apiKey.trim(),
+          authMode === "api_key" ? apiKey.trim() : "",
           name.trim(),
         );
 
@@ -280,6 +325,11 @@ requires_openai_auth = true`;
       provider.models = models;
       provider.websiteUrl = websiteUrl.trim() || undefined;
       provider.notes = notes.trim() || undefined;
+      provider.authMode = authMode;
+      provider.authProfileId =
+        authMode === "oauth" ? authProfileId.trim() || undefined : undefined;
+      provider.supplierProvider =
+        authMode === "oauth" ? supplierProvider.trim() || "codex" : undefined;
     }
 
     return provider;
@@ -290,6 +340,9 @@ requires_openai_auth = true`;
     apiKey,
     websiteUrl,
     notes,
+    authMode,
+    authProfileId,
+    supplierProvider,
     claudeEnabled,
     codexEnabled,
     geminiEnabled,
@@ -324,7 +377,12 @@ requires_openai_auth = true`;
       {isEditMode && onSaveAndSync ? (
         <Button
           onClick={handleSaveAndSyncClick}
-          disabled={!name.trim() || !baseUrl.trim() || !apiKey.trim()}
+          disabled={
+            !name.trim() ||
+            !baseUrl.trim() ||
+            (authMode === "api_key" && !apiKey.trim()) ||
+            (authMode === "oauth" && !authProfileId.trim())
+          }
         >
           <RefreshCw className="mr-1.5 h-4 w-4" />
           {t("universalProvider.saveAndSync", { defaultValue: "保存并同步" })}
@@ -332,7 +390,12 @@ requires_openai_auth = true`;
       ) : (
         <Button
           onClick={handleSubmit}
-          disabled={!name.trim() || !baseUrl.trim() || !apiKey.trim()}
+          disabled={
+            !name.trim() ||
+            !baseUrl.trim() ||
+            (authMode === "api_key" && !apiKey.trim()) ||
+            (authMode === "oauth" && !authProfileId.trim())
+          }
         >
           {t("common.add", { defaultValue: "添加" })}
         </Button>
@@ -418,33 +481,96 @@ requires_openai_auth = true`;
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="apiKey">
-              {t("universalProvider.apiKey", { defaultValue: "API Key" })}
+            <Label htmlFor="authMode">
+              {t("universalProvider.authMode", { defaultValue: "鉴权模式" })}
             </Label>
-            <div className="relative">
-              <Input
-                id="apiKey"
-                type={showApiKey ? "text" : "password"}
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder="sk-..."
-                className="pr-10"
-              />
-              <Button
+            <div className="grid gap-2 sm:grid-cols-2">
+              <button
                 type="button"
-                variant="ghost"
-                size="icon"
-                className="absolute right-0 top-0 h-full px-3"
-                onClick={() => setShowApiKey(!showApiKey)}
+                onClick={() => setAuthMode("api_key")}
+                className={`rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+                  authMode === "api_key"
+                    ? "border-primary bg-primary/10 text-foreground"
+                    : "border-border bg-background text-muted-foreground"
+                }`}
               >
-                {showApiKey ? (
-                  <EyeOff className="h-4 w-4" />
-                ) : (
-                  <Eye className="h-4 w-4" />
-                )}
-              </Button>
+                {t("universalProvider.authModeApiKey", {
+                  defaultValue: "API Key",
+                })}
+              </button>
+              <button
+                type="button"
+                onClick={() => setAuthMode("oauth")}
+                className={`rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+                  authMode === "oauth"
+                    ? "border-primary bg-primary/10 text-foreground"
+                    : "border-border bg-background text-muted-foreground"
+                }`}
+              >
+                OAuth
+              </button>
             </div>
           </div>
+
+          {authMode === "api_key" ? (
+            <div className="space-y-2">
+              <Label htmlFor="apiKey">
+                {t("universalProvider.apiKey", { defaultValue: "API Key" })}
+              </Label>
+              <div className="relative">
+                <Input
+                  id="apiKey"
+                  type={showApiKey ? "text" : "password"}
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  placeholder="sk-..."
+                  className="pr-10"
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="absolute right-0 top-0 h-full px-3"
+                  onClick={() => setShowApiKey(!showApiKey)}
+                >
+                  {showApiKey ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3 rounded-lg border border-border/60 bg-muted/30 p-3">
+              <div className="space-y-2">
+                <Label htmlFor="authProfileId">
+                  {t("universalProvider.authProfileId", {
+                    defaultValue: "OAuth Profile ID",
+                  })}
+                </Label>
+                <Input
+                  id="authProfileId"
+                  value={authProfileId}
+                  onChange={(e) => setAuthProfileId(e.target.value)}
+                  placeholder="profile-uuid"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="supplierProvider">
+                  {t("universalProvider.supplierProvider", {
+                    defaultValue: "上游供应商",
+                  })}
+                </Label>
+                <Input
+                  id="supplierProvider"
+                  value={supplierProvider}
+                  onChange={(e) => setSupplierProvider(e.target.value)}
+                  placeholder="codex"
+                />
+              </div>
+            </div>
+          )}
 
           <div className="space-y-2">
             <Label htmlFor="websiteUrl">

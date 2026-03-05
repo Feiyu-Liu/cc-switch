@@ -44,8 +44,8 @@ pub use mcp::{
 };
 pub use provider::{Provider, ProviderMeta};
 pub use services::{
-    ConfigService, EndpointLatency, McpService, PromptService, ProviderService, ProxyService,
-    SkillService, SpeedtestService,
+    ConfigService, EndpointLatency, McpService, OAuthService, PromptService, ProviderService,
+    ProxyService, SkillService, SpeedtestService,
 };
 pub use settings::{update_settings, AppSettings};
 pub use store::AppState;
@@ -1046,6 +1046,13 @@ pub fn run() {
             commands::upsert_universal_provider,
             commands::delete_universal_provider,
             commands::sync_universal_provider,
+            // OAuth account pool
+            commands::start_oauth_login,
+            commands::complete_oauth_login,
+            commands::list_oauth_accounts,
+            commands::select_oauth_account,
+            commands::disconnect_oauth_account,
+            commands::create_oauth_profile,
             // OpenCode specific
             commands::import_opencode_providers_from_live,
             commands::get_opencode_live_provider_ids,

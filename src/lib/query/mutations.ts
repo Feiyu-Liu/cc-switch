@@ -1,12 +1,30 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { providersApi, settingsApi, type AppId } from "@/lib/api";
+import {
+  oauthApi,
+  providersApi,
+  settingsApi,
+  universalProvidersApi,
+  type AppId,
+  type OAuthBindingView,
+  type OAuthLoginResult,
+  type OAuthLoginState,
+  type OAuthProfileView,
+} from "@/lib/api";
 import type { SwitchResult } from "@/lib/api/providers";
 import type { Provider, Settings } from "@/types";
 import { extractErrorMessage } from "@/utils/errorUtils";
 import { generateUUID } from "@/utils/uuid";
 import { openclawKeys } from "@/hooks/useOpenClaw";
+import type {
+  CompleteOAuthLoginRequest,
+  DisconnectOAuthAccountRequest,
+  OAuthBindableAppId,
+  SelectOAuthAccountRequest,
+  StartOAuthLoginRequest,
+  UniversalProviderOAuthConfig,
+} from "@/lib/api/providers";
 
 export const useAddProviderMutation = (appId: AppId) => {
   const queryClient = useQueryClient();
@@ -256,6 +274,119 @@ export const useSaveSettingsMutation = () => {
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["settings"] });
+    },
+  });
+};
+
+export const useStartOAuthLoginMutation = () => {
+  return useMutation<OAuthLoginState, Error, StartOAuthLoginRequest>({
+    mutationFn: async (request) => oauthApi.startLogin(request),
+  });
+};
+
+export const useCompleteOAuthLoginMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation<OAuthLoginResult, Error, CompleteOAuthLoginRequest>({
+    mutationFn: async (request) => oauthApi.completeLogin(request),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["oauthAccounts"] });
+    },
+  });
+};
+
+export const useSelectOAuthAccountMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation<OAuthBindingView, Error, SelectOAuthAccountRequest>({
+    mutationFn: async (request) => oauthApi.selectAccount(request),
+    onSuccess: async (_result, variables) => {
+      await queryClient.invalidateQueries({ queryKey: ["oauthAccounts"] });
+      await queryClient.invalidateQueries({
+        queryKey: ["providers", variables.app],
+      });
+    },
+  });
+};
+
+export const useDisconnectOAuthAccountMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation<boolean, Error, DisconnectOAuthAccountRequest>({
+    mutationFn: async (request) => oauthApi.disconnectAccount(request),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["oauthAccounts"] });
+    },
+  });
+};
+
+export const useCreateOAuthProfileMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation<
+    OAuthProfileView,
+    Error,
+    { providerKind: string; name: string }
+  >({
+    mutationFn: async ({ providerKind, name }) =>
+      oauthApi.createProfile(providerKind, name),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["oauthAccounts"] });
+    },
+  });
+};
+
+export const useUnbindOAuthSelectionMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation<
+    OAuthBindingView,
+    Error,
+    {
+      app: OAuthBindableAppId;
+      providerId: string;
+      profileId: string;
+    }
+  >({
+    mutationFn: async ({ app, providerId, profileId }) =>
+      oauthApi.selectAccount({
+        app,
+        providerId,
+        profileId,
+        mode: "profile",
+      }),
+    onSuccess: async (_result, variables) => {
+      await queryClient.invalidateQueries({ queryKey: ["oauthAccounts"] });
+      await queryClient.invalidateQueries({
+        queryKey: ["providers", variables.app],
+      });
+    },
+  });
+};
+
+export const useSetUniversalProviderOAuthConfigMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation<
+    boolean,
+    Error,
+    { id: string; config: UniversalProviderOAuthConfig }
+  >({
+    mutationFn: async ({ id, config }) =>
+      universalProvidersApi.setOAuthConfig(id, config),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["universalProviders"] });
+    },
+  });
+};
+
+export const useClearUniversalProviderOAuthConfigMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation<boolean, Error, { id: string }>({
+    mutationFn: async ({ id }) => universalProvidersApi.clearOAuthConfig(id),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["universalProviders"] });
     },
   });
 };
